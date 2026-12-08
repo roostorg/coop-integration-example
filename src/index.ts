@@ -1,7 +1,9 @@
 /**
- * Example Coop integration plugin with two signal types:
+ * Example Coop integration plugin with three signal types:
  * 1. Random Signal Selection – boolean, probability from org config (tests config saving).
  * 2. Random Score – numeric 0–100, threshold set in the rule (tests score vs threshold).
+ * 3. Repeats in Thread – how many earlier messages in the thread repeat the text
+ *    (shows how a signal uses thread context).
  */
 
 import {
@@ -11,10 +13,13 @@ import {
   type ModelCard,
   type PluginSignalContext,
   type PluginSignalDescriptor,
-} from '@roostorg/types';
+  type PluginSignalRunInput,
+} from '@roostorg/coop-types';
 
 const SIGNAL_TYPE_RANDOM_SELECTION = 'RANDOM_SIGNAL_SELECTION';
 const SIGNAL_TYPE_RANDOM_SCORE = 'RANDOM_SCORE';
+const SIGNAL_TYPE_THREAD_REPEATS = 'THREAD_REPEATS';
+const MAX_THREAD_MESSAGES = 50;
 const INTEGRATION_ID = 'COOP_INTEGRATION_EXAMPLE';
 const DEFAULT_TRUE_PERCENTAGE = 50;
 
@@ -84,7 +89,7 @@ const modelCard: ModelCard = {
       fields: [
         {
           label: 'Signals',
-          value: `${SIGNAL_TYPE_RANDOM_SELECTION} (boolean; org config truePercentage 0–100). ${SIGNAL_TYPE_RANDOM_SCORE} (number 0–100; set threshold and above/below in the rule).`,
+          value: `${SIGNAL_TYPE_RANDOM_SELECTION} (boolean; org config truePercentage 0–100). ${SIGNAL_TYPE_RANDOM_SCORE} (number 0–100; set threshold and above/below in the rule). ${SIGNAL_TYPE_THREAD_REPEATS} (number of the last ${MAX_THREAD_MESSAGES} earlier messages in the thread that repeat the text).`,
         },
         {
           label: 'Configuration',
@@ -94,7 +99,7 @@ const modelCard: ModelCard = {
         {
           label: 'Versioning',
           value:
-            'modelCard.version and manifest.version identify this integration plugin release. They are independent of the @roostorg/types dependency major version (e.g. 2.x).',
+            'modelCard.version and manifest.version identify this integration plugin release. They are independent of the @roostorg/coop-types dependency version.',
         },
       ],
     },
@@ -120,7 +125,7 @@ assertModelCardHasRequiredSections(modelCard);
 const manifest: IntegrationManifest = {
   id: INTEGRATION_ID,
   name: 'Coop Integration Example',
-  /** Same semver as modelCard.version: this plugin’s release, not @roostorg/types. */
+  /** Same semver as modelCard.version: this plugin’s release, not @roostorg/coop-types. */
   version: '2.0.1',
   description:
     'Example plugin with two signals: config-driven boolean and a numeric score you compare with a threshold in the rule.',
@@ -137,7 +142,11 @@ const manifest: IntegrationManifest = {
         'Used by Random Signal Selection only. Probability (0–100) that it returns true. Default 50 if not set.',
     },
   ],
-  signalTypeIds: [SIGNAL_TYPE_RANDOM_SELECTION, SIGNAL_TYPE_RANDOM_SCORE],
+  signalTypeIds: [
+    SIGNAL_TYPE_RANDOM_SELECTION,
+    SIGNAL_TYPE_RANDOM_SCORE,
+    SIGNAL_TYPE_THREAD_REPEATS,
+  ],
   modelCard,
   logoPath: 'roost-mark-charcoal.svg',
   logoWithBackgroundPath: 'roost-badge-charcoal.svg',
@@ -252,6 +261,70 @@ function createRandomScoreDescriptor(
   };
 }
 
+/** Normalizes text for comparison: trimmed, lower case, single spaces. */
+function normalizeText(text: string): string {
+  return text.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/**
+ * Counts earlier messages in the item's thread with a text field equal to the
+ * value being scored. Coop loads the thread because of `contextNeeds` and
+ * passes it as `input.context.thread`: messages posted before the item, oldest
+ * first, without the item itself.
+ */
+function createThreadRepeatsDescriptor(
+  context: PluginSignalContext,
+): PluginSignalDescriptor {
+  const { integrationId } = context;
+  const outputType = { scalarType: 'NUMBER' as const };
+
+  return {
+    id: { type: SIGNAL_TYPE_THREAD_REPEATS },
+    displayName: 'Repeats in Thread',
+    description: `Counts how many of the last ${MAX_THREAD_MESSAGES} earlier messages in the thread have a text field equal to this text, ignoring case and spacing. Set a threshold in the rule (e.g. above 2) to catch repeated messages.`,
+    docsUrl: null,
+    recommendedThresholds: {
+      highPrecisionThreshold: 3,
+      highRecallThreshold: 1,
+    },
+    supportedLanguages: 'ALL',
+    pricingStructure: { type: 'FREE' },
+    eligibleInputs: ['STRING'],
+    outputType,
+    getCost: () => 0,
+    needsMatchingValues: false,
+    eligibleSubcategories: [],
+    needsActionPenalties: false,
+    integration: integrationId,
+    allowedInAutomatedRules: true,
+    contextNeeds: { includeThread: true, maxThreadMessages: MAX_THREAD_MESSAGES },
+
+    async run(
+      input: PluginSignalRunInput,
+    ): Promise<{ outputType: typeof outputType; score: number }> {
+      const { value } = input.value as { value: unknown };
+      if (typeof value !== 'string' || normalizeText(value) === '') {
+        return { outputType, score: 0 };
+      }
+      const text = normalizeText(value);
+
+      // The thread is absent when the item isn't in one, or when Coop couldn't
+      // load it in time (then input.context.unavailable includes 'thread').
+      const earlierMessages = input.context?.thread?.messages ?? [];
+      const score = earlierMessages.filter((message) =>
+        Object.values(message.data).some(
+          (field) => typeof field === 'string' && normalizeText(field) === text,
+        ),
+      ).length;
+      return { outputType, score };
+    },
+
+    async getDisabledInfo() {
+      return { disabled: false };
+    },
+  };
+}
+
 function createSignals(
   context: PluginSignalContext,
 ): ReadonlyArray<{ signalTypeId: string; signal: PluginSignalDescriptor }> {
@@ -263,6 +336,10 @@ function createSignals(
     {
       signalTypeId: SIGNAL_TYPE_RANDOM_SCORE,
       signal: createRandomScoreDescriptor(context),
+    },
+    {
+      signalTypeId: SIGNAL_TYPE_THREAD_REPEATS,
+      signal: createThreadRepeatsDescriptor(context),
     },
   ];
 }

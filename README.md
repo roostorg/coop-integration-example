@@ -62,16 +62,18 @@ Restart the Coop server so it loads the plugin.
 2. **Rules (routing or enforcement)** – when adding a condition:
    - **Random Signal Selection**: Pick that signal; the condition uses your configured percentage (true/false).
    - **Random Score**: Pick “Random Score”, then set a **threshold** on the 0–100 scale (e.g. `50`) and choose **above** or **below**. The rule compares the random score to your threshold.
+   - **Repeats in Thread**: Pick a text field of an item type whose schema has a `threadId` role, choose “Repeats in Thread”, and set a threshold (e.g. above `2`). The score is the number of earlier messages in the same thread with that text. Coop loads thread context only for integrations the org has configured, so save the integration settings first.
 
 ## Contract
 
-This package implements the Coop plugin contract from `@roostorg/types`:
+This package implements the Coop plugin contract from `@roostorg/coop-types`:
 
 - **Default export:** `CoopIntegrationPlugin` with `manifest` and `createSignals(context)`.
-- **Manifest:** `id`, `name`, `version`, `requiresConfig`, `configurationFields`, `signalTypeIds`, `modelCard` (must include every section id in `REQUIRED_MODEL_CARD_SECTION_IDS` from `@roostorg/types`; call `assertModelCardHasRequiredSections(modelCard)` when registering).
-- **createSignals:** Returns two descriptors:
+- **Manifest:** `id`, `name`, `version`, `requiresConfig`, `configurationFields`, `signalTypeIds`, `modelCard` (must include every section id in `REQUIRED_MODEL_CARD_SECTION_IDS` from `@roostorg/coop-types`; call `assertModelCardHasRequiredSections(modelCard)` when registering).
+- **createSignals:** Returns three descriptors:
   - `RANDOM_SIGNAL_SELECTION`: `run(input)` uses `context.getCredential(orgId)` for true percentage; returns `{ outputType: { scalarType: 'BOOLEAN' }, score: boolean }`.
   - `RANDOM_SCORE`: `run()` returns `{ outputType: { scalarType: 'NUMBER' }, score: number }` in **[0, 100)** (`Math.random() * 100`); no config. Threshold is set in the rule on the same scale (above/below).
+  - `THREAD_REPEATS`: sets `contextNeeds: { includeThread: true, maxThreadMessages: 50 }`, so Coop passes the earlier messages in the item's thread, oldest first, as `input.context.thread.messages`. `run(input)` returns `{ outputType: { scalarType: 'NUMBER' }, score: number }`: how many of those messages have a text field equal to the scored text. See [Evaluation context](https://github.com/roostorg/coop/blob/main/docs/integrations/custom.md#evaluation-context-contextneeds) in the Coop docs.
 
 ## Publishing
 

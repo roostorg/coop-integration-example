@@ -33,10 +33,10 @@
   },
   "homepage": "https://github.com/roostorg/coop-integration-example#readme",
   "peerDependencies": {
-    "@roostorg/types": ">=2.0.0"
+    "@roostorg/coop-types": ">=3.0.0"
   },
   "devDependencies": {
-    "@roostorg/types": "^2.0.0",
+    "@roostorg/coop-types": "^3.0.0",
     "typescript": "^5.0.0"
   },
   "engines": {
